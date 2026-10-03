@@ -1,2 +1,15 @@
 .env
-/node_modules
+# Dependencies
+/node_modules/
+/vendor/
+
+# IDE / Editor
+/.idea/
+/.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
