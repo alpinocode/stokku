@@ -83,10 +83,10 @@ Buat file `.env` berdasarkan konfigurasi database:
 DB_HOST=127.0.0.1
 DB_USER=root
 DB_PASSWORD=
-DB_NAME=stokku
+DB_NAME=yourdatabase
 ```
 
-> Jangan commit file `.env` ke repository karena dapat berisi informasi sensitif seperti password database.
+
 
 ### 5. Setup Database
 
