@@ -1,11 +1,15 @@
+# Environment / secrets
 .env
+.env.*
+!.env.example
+
 # Dependencies
 /node_modules/
 /vendor/
 
-# IDE / Editor
-/.idea/
-/.vscode/
+# IDE
+.vscode/
+.idea/
 
 # OS
 .DS_Store
