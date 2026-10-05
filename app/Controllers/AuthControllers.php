@@ -7,7 +7,7 @@ namespace App\Controllers;
 use App\Models\AuthModels;
 use App\Models\DashboardModel;
 
-final class AuthController
+final class AuthControllers
 {
     public function showLogin(): void
     {

@@ -20,7 +20,7 @@ final class EmployeModels
     }
 
     public function getEmployeeById(int $userId): ?array
-    {
+    {   
         $statement = $this->connection->prepare('SELECT * FROM users WHERE user_id = ? LIMIT 1');
         $statement->bind_param('i', $userId);
         $statement->execute();
@@ -35,6 +35,26 @@ final class EmployeModels
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
         $statement = $this->connection->prepare('INSERT INTO users (name, email, password, phone_number, role) VALUES (?, ?, ?, ?, "employee")');
         $statement->bind_param('ssss', $name, $email, $hashedPassword, $phone_number);
+        $result = $statement->execute();
+        $statement->close();
+
+        return $result;
+    }
+
+    public function updateEmployee(int $userId, string $name, string $email, string $phone_number): bool
+    {
+        $statement = $this->connection->prepare('UPDATE users SET name = ?, email = ?, phone_number = ? WHERE user_id = ?');
+        $statement->bind_param('sssi', $name, $email, $phone_number, $userId);
+        $result = $statement->execute();
+        $statement->close();
+
+        return $result;
+    }
+
+    public function deleteEmployee(int $userId): bool
+    {
+        $statement = $this->connection->prepare('DELETE FROM users WHERE user_id = ?');
+        $statement->bind_param('i', $userId);
         $result = $statement->execute();
         $statement->close();
 

@@ -57,11 +57,14 @@ $formattedDate = $today->format('j') . ' ' . $monthNames[(int) $today->format('n
             <a href="/products" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
                 <span aria-hidden="true">▤</span> Produk  
             </a>
-            <a href="/products" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
+            <a href="/stock-in" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
                 <span aria-hidden="true">▤</span> stock_in  
             </a>
-            <a href="/products" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
+            <a href="/stock-out" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
                 <span aria-hidden="true">▤</span> stock_out  
+            </a>
+            <a href="/suppliers" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
+                <span aria-hidden="true">▤</span> supplier  
             </a>
             <a href="/employees" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-[#56605a] hover:bg-[#f0f2f0]">
                 <span aria-hidden="true">▤</span> karyawan  
@@ -261,7 +264,8 @@ $formattedDate = $today->format('j') . ' ' . $monthNames[(int) $today->format('n
                                 <tr><td colspan="5" class="px-5 py-8 text-center text-[#8b928e]">Belum ada produk yang terdaftar.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($latestProducts as $product): ?>
-                                    <?php $isLowStock = (float) $product['stock'] <= (float) $product['min_stock']; ?>
+                                    <?php $isLowStock = (int) $product['stock'] <= (int) $product['min_stock']; ?>
+                                    <?php echo ("Cek Stok :".$product['stock'] . " - Min Stock: " . $product['min_stock']) ?>
                                     <tr>
                                         <td class="px-5 py-3.5 font-semibold"><?= $escape($product['product_name']) ?></td>
                                         <td class="px-5 py-3.5 text-[#737c76]"><?= $escape($product['category'] ?? '—') ?></td>

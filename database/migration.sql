@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS stock_in (
     transaction_code VARCHAR(40) NOT NULL,
     product_id INT UNSIGNED NOT NULL,
     supplier_id INT(11) NOT NULL,
-    user_id INT(11) NOT NULL,
+    user_id INT(11) NULL,
     quantity DECIMAL(12, 3) NOT NULL,
     purchase_unit VARCHAR(60) NOT NULL,
     description TEXT NOT NULL,
@@ -66,13 +66,14 @@ CREATE TABLE IF NOT EXISTS stock_in (
         FOREIGN KEY (supplier_id) REFERENCES supplier (supplier_id),
     CONSTRAINT fk_stock_in_user
         FOREIGN KEY (user_id) REFERENCES users (user_id)
+        ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS stock_out (
     stock_out_id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     transaction_code VARCHAR(40) NOT NULL,
     product_id INT UNSIGNED NOT NULL,
-    user_id INT(11) NOT NULL,
+    user_id INT(11) NULL,
     quantity DECIMAL(12, 3) NOT NULL,
     reason VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
@@ -86,4 +87,5 @@ CREATE TABLE IF NOT EXISTS stock_out (
         FOREIGN KEY (product_id) REFERENCES product (product_id),
     CONSTRAINT fk_stock_out_user
         FOREIGN KEY (user_id) REFERENCES users (user_id)
+        ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

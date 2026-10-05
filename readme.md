@@ -109,6 +109,7 @@ database/migration.sql
 ```
 
 Pastikan konfigurasi database pada `.env` sesuai dengan database lokal.
+Untuk database yang sudah dibuat sebelumnya, jalankan satu kali `database/employee_delete_migration.sql` agar akun karyawan yang sudah tercatat di transaksi bisa dihapus tanpa menghapus riwayat stoknya.
 
 ### 6. Jalankan Aplikasi
 
@@ -135,7 +136,8 @@ stokkuv2/
 ├── config/
 │   └── database.php
 ├── database/
-│   └── migration.sql
+│   ├── migration.sql
+│   └── employee_delete_migration.sql
 ├── public/
 │   └── index.php
 ├── views/
