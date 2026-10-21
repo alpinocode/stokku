@@ -41,39 +41,33 @@ final class AuthControllers
         $password = is_string($password) ? $password : '';
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || $password === '') {
-            $this->renderLogin('Masukkan email dan kata sandi yang valid.', $email, 422);
+            $this->renderLogin('Masukkan email dan kata sandi yang valid.', $email, 403);
             return;
         }
 
         try {
             $user = (new AuthModels())->login($email, $password);
+            session_regenerate_id(true);
+            $_SESSION['user'] = [
+                'user_id' => (int) $user['user_id'],
+                'name' => (string) $user['name'],
+                'role' => (string) $user['role'],
+            ];
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            
+            $this->redirect('/dashboard');
         } catch (\Throwable $exception) {
             error_log('Login database error: ' . $exception->getMessage());
             $this->renderLogin('Login belum dapat diproses. Coba lagi nanti.', $email, 503);
             return;
         }
 
-        if ($user === null) {
-            $this->renderLogin('Email atau kata sandi salah.', $email, 401);
-            return;
-        }
-
-        session_regenerate_id(true);
-        $_SESSION['user'] = [
-            'user_id' => (int) $user['user_id'],
-            'name' => (string) $user['name'],
-            'email' => (string) $user['email'],
-            'role' => (string) $user['role'],
-        ];
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-
-        $this->redirect('/dashboard');
     }
 
     public function dashboard(): void
     {
         $this->startSession();
-
+        
         if (!isset($_SESSION['user'])) {
             $this->redirect('/');
         }
