@@ -26,12 +26,10 @@ final class AuthModels
 
         $statement->bind_param('s', $email);
         $statement->execute();
-
         $user = $statement->get_result()->fetch_assoc();
-
         $statement->close();
 
-        if ($user === null) {
+        if (!$user) {
             return null;
         }
 
@@ -43,17 +41,12 @@ final class AuthModels
 
         if (password_needs_rehash($storedPassword, PASSWORD_DEFAULT)) {
             $newHash = password_hash($password, PASSWORD_DEFAULT);
+            $userId = (string) $user['user_id'];
 
             $update = $this->connection->prepare(
                 'UPDATE users SET password = ? WHERE user_id = ?'
             );
-
-            $update->bind_param(
-                'ss',
-                $newHash,
-                $user['user_id']
-            );
-
+            $update->bind_param('ss', $newHash, $userId);
             $update->execute();
             $update->close();
         }
