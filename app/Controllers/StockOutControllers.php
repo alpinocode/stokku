@@ -5,73 +5,110 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\StockOutModels;
+use App\Middleware\AuthMiddleware;
 
 final class StockOutControllers
 {
+    private const REASONS = ['sold', 'damaged', 'expired'];
+    private const MAX_QUANTITY = 1000000;
+
     public function showStockOut(): void
     {
-        require BASE_PATH . '/views/dashboard/stock_out.php';
+        AuthMiddleware::require(['owner', 'employee']);
+
+        try {
+            $stockOutModel = new StockOutModels();
+            $total = $stockOutModel->countStockOut();
+            $pagination = stokku_paginate_meta($total, 'stock-pagination', 'transaksi', 10);
+            $stockOuts = $stockOutModel->getAllStockOut($pagination['perPage'], $pagination['offset']);
+            $products = $stockOutModel->getProductOptions();
+            $lastPurchasePrices = $stockOutModel->getLastPurchasePrices();
+
+            require BASE_PATH . '/views/dashboard/stock_out.php';
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
     }
 
-    public function createStockOut():void
+    public function createStockOut(): void
     {
+        $auth = AuthMiddleware::require(['owner', 'employee']);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            method_not_allowed('POST');
+            return;
+        }
 
-        $product_id    = filter_var($_POST['product_id'] ?? 0, FILTER_VALIDATE_INT);
-        $supplier_id   = filter_var($_POST['supplier_id'] ?? 0, FILTER_VALIDATE_INT);
-        $pack_quantity = filter_var($_POST['quantity'] ?? 0, FILTER_VALIDATE_INT);
-        $user_id = filter_var($_POST['user_id'] ?? 0, FILTER_VALIDATE_INT);
-        // $user_id       = filter_var($_SESSION['user_id'] ?? 0, FILTER_VALIDATE_INT);
-        $reason   = trim((string) ($_POST['reason'] ?? '')); 
-        $description   = trim((string) ($_POST['description'] ?? '')); 
+        $user_id = current_user_id($auth);
+        if ($user_id === null) {
+            text_response(401, 'Sesi tidak valid. Silakan login ulang.');
+            return;
+        }
 
-        echo ("$product_id \n $supplier_id \n $pack_quantity \n $user_id \n $reason \n $description ");
-       
-        if (
-            !$product_id || $product_id <= 0 ||
-            !$supplier_id || $supplier_id <= 0 ||
-            !$pack_quantity || $pack_quantity <= 0 ||
-            !$user_id || $user_id <= 0 
-        ) {
-            http_response_code(403);
-            echo("Data stock in gagal");
-            // header('Location: /dashboard/stock-in/create');
-            exit;
+        $rawProductId  = trim((string) ($_POST['product_id'] ?? $_POST['product'] ?? ''));
+        $rawQty        = trim((string) ($_POST['quantity'] ?? $_POST['qty'] ?? ''));
+        $reason        = trim((string) ($_POST['reason'] ?? ''));
+        $description   = trim((string) ($_POST['description'] ?? $_POST['notes'] ?? ''));
+
+        $errors = [];
+        $hasEmpty = false;
+
+        $product_id = filter_var($rawProductId, FILTER_VALIDATE_INT);
+        if ($rawProductId === '') {
+            $errors['product_id'] = '';
+            $hasEmpty = true;
+        } elseif ($product_id === false || $product_id <= 0) {
+            $errors['product_id'] = 'Produk tidak valid.';
+        }
+
+        $quantity = filter_var($rawQty, FILTER_VALIDATE_INT);
+        if ($rawQty === '') {
+            $errors['quantity'] = '';
+            $hasEmpty = true;
+        } elseif ($quantity === false || $quantity <= 0 || $quantity > self::MAX_QUANTITY) {
+            $errors['quantity'] = 'Jumlah keluar harus berupa angka lebih dari 0.';
+        }
+
+        if ($reason === '') {
+            $errors['reason'] = '';
+            $hasEmpty = true;
+        } elseif (!in_array($reason, self::REASONS, true)) {
+            $errors['reason'] = 'Alasan keluar tidak valid.';
         }
 
         if (mb_strlen($description) > 255) {
-            $_SESSION['error'] = 'Keterangan maksimal 255 karakter.';
-            // header('Location: /dashboard/stock-in/create');
-            exit;
+            $errors['description'] = 'Keterangan maksimal 255 karakter.';
         }
 
-        $transaction_code = 'SI-' . date('YmdHis') . '-' . random_int(100, 999);
+        if ($errors !== []) {
+            json_error(422, $hasEmpty ? 'Data wajib diisi. Silakan coba lagi.' : '', $errors);
+            return;
+        }
 
         try {
-            $stockOutModel = new StockOutModels;
+            $transaction_code = 'SO-' . date('YmdHis') . '-' . random_int(100, 999);
 
-            $success = $stockOutModel->createStockOut(
+            $success = (new StockOutModels())->createStockOut(
                 $transaction_code,
-                $product_id,
+                (int) $product_id,
                 $user_id,
-                $pack_quantity,
+                (int) $quantity,
                 $reason,
-                $description,
+                $description
             );
 
-            if ($success) {
-                $_SESSION['success'] = 'Stok masuk berhasil disimpan.';
-                // header('Location: /dashboard/stock-in');
-                exit;
+            if (!$success) {
+                text_response(500, 'Gagal menyimpan stok keluar.');
+                return;
             }
 
-            $_SESSION['error'] = 'Gagal menyimpan stok masuk.';
-            // header('Location: /dashboard/stock-in/create');
-            exit;
+            flash_message('Stok keluar berhasil dicatat.');
+            text_response(201, 'Stok keluar berhasil disimpan.');
+        } catch (\DomainException $e) {
+            json_error(422, '', ['quantity' => $e->getMessage()]);
         } catch (\Throwable $e) {
-            error_log("Kesalahan pada server: " . $e->getMessage());
-            http_response_code(500);
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
         }
-        
-
     }
 }

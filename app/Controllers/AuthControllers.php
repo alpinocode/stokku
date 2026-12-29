@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Middleware\AuthMiddleware;
 use App\Models\AuthModels;
 use App\Models\DashboardModel;
 
@@ -13,11 +14,19 @@ final class AuthControllers
     {
         $this->startSession();
 
+        if (AuthMiddleware::clearExpiredSession()) {
+            $this->startSession();
+            $_SESSION['error'] = 'Sesi Anda telah berakhir. Silakan masuk kembali.';
+        }
+
         if (isset($_SESSION['user'])) {
             $this->redirect('/dashboard');
         }
 
-        $this->renderLogin();
+        $error = $_SESSION['error'] ?? null;
+        unset($_SESSION['error']);
+
+        $this->renderLogin($error);
     }
 
     public function loginPost(): void
@@ -30,8 +39,7 @@ final class AuthControllers
             || !isset($_SESSION['csrf_token'])
             || !hash_equals($_SESSION['csrf_token'], $csrfToken)
         ) {
-            http_response_code(403);
-            echo 'Permintaan tidak valid. Muat ulang halaman dan coba lagi.';
+            text_response(403, 'Permintaan tidak valid. Muat ulang halaman dan coba lagi.');
             return;
         }
 
@@ -40,41 +48,47 @@ final class AuthControllers
         $email = is_string($email) ? trim($email) : '';
         $password = is_string($password) ? $password : '';
 
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || $password === '') {
-            $this->renderLogin('Masukkan email dan kata sandi yang valid.', $email, 403);
+        if ($email === '' || $password === '') {
+            $this->renderLogin('Email dan kata sandi wajib diisi.', $email, 400);
+            return;
+        }
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $this->renderLogin('Format email tidak valid.', $email, 400);
             return;
         }
 
         try {
             $user = (new AuthModels())->login($email, $password);
-            session_regenerate_id(true);
-            $_SESSION['user'] = [
-                'user_id' => (int) $user['user_id'],
-                'name' => (string) $user['name'],
-                'role' => (string) $user['role'],
-            ];
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-            
-            $this->redirect('/dashboard');
         } catch (\Throwable $exception) {
             error_log('Login database error: ' . $exception->getMessage());
             $this->renderLogin('Login belum dapat diproses. Coba lagi nanti.', $email, 503);
             return;
         }
 
+        if ($user === null) {
+            $this->renderLogin('Email atau kata sandi salah.', $email, 401);
+            return;
+        }
+
+        session_regenerate_id(true);
+        $_SESSION['user'] = [
+            'id'   => (string) $user['user_id'],
+            'name' => (string) $user['name'],
+            'role' => (string) $user['role'],
+        ];
+        $_SESSION['last_activity'] = time();
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+        $this->redirect('/dashboard');
     }
 
     public function dashboard(): void
     {
-        $this->startSession();
-        
-        if (!isset($_SESSION['user'])) {
-            $this->redirect('/');
-        }
+        $user = AuthMiddleware::require(['owner', 'employee']);
 
         $title = 'Dashboard | StokKu';
-        $user = $_SESSION['user'];
-        $csrfToken = $_SESSION['csrf_token'];
+        $csrfToken = $_SESSION['csrf_token'] ?? '';
         $dashboard = null;
         $dashboardError = null;
 
@@ -100,8 +114,7 @@ final class AuthControllers
             || !isset($_SESSION['csrf_token'])
             || !hash_equals($_SESSION['csrf_token'], $csrfToken)
         ) {
-            http_response_code(403);
-            echo 'Permintaan tidak valid.';
+            text_response(403, 'Permintaan tidak valid.');
             return;
         }
 

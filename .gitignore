@@ -1,19 +1,54 @@
-# Environment / secrets
+# Environment & Secrets
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 
 # Dependencies
 /node_modules/
 /vendor/
 
-# IDE
+# MCP, Testing & Tooling
+.playwright-mcp/
+.playwright/
+playwright-report/
+test-results/
+
+# Build & Cache
+.cache/
+.vite/
+.turbo/
+dist/
+
+# IDE & Code Editors
 .vscode/
 .idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.sublime-project
+*.sublime-workspace
 
-# OS
+# OS Generated Files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+desktop.ini
 
-# Logs
+# Logs & Temporary Files
 *.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+sess_*

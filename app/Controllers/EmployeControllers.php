@@ -12,50 +12,28 @@ final class EmployeControllers
     public function showEmployees(): void
     {
         $user = AuthMiddleware::require(['owner']);
-        $csrfToken =$_SESSION['csrf_token'];
-        echo ("Test data dari crsf token". $csrfToken);
-        // if(!$csrfToken) {
-        //     http_response_code(403);
-        //     echo "Anda Login Terlebih dahulu";
-        //     header('Location: /');
-        //     return;
-        // }
-        // if(!isset($_SESSION['csrf_token']) && $_SESSION['csrf_token']['role'] === 'owner') {
-        //     http_response_code(401);
-        //     echo 'Anda Tidak memiliki izin untuk mengakses halaman ini.';
-        //     return;
-        // }
-        // $getUser = $_SESSION['user'] ?? null;
-        // echo $getUser;
+        $employeeError = null;
         try {
             $employeModel = new EmployeModels();
-            $employees = $employeModel->getAllEmployees();
-
-            require BASE_PATH . '/views/dashboard/employe.php';
+            $search = trim((string) ($_GET['q'] ?? ''));
+            $total = $employeModel->countEmployees($search);
+            $pagination = stokku_paginate_meta($total, 'employee-pagination', 'karyawan', 10);
+            $employees = $employeModel->getAllEmployees($search, $pagination['perPage'], $pagination['offset']);
         } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            $employees = [];
+            $pagination = stokku_paginate_meta(0, 'employee-pagination', 'karyawan', 10);
+            $employeeError = 'Data tidak dapat ditampilkan. Silakan coba lagi.';
             http_response_code(500);
-            error_log("Kesalahan pada server". $e->getMessage());
-            echo 'Terjadi kesalahan pada server.';
         }
-        
+
+        require BASE_PATH . '/views/dashboard/employe.php';
+
     }
 
-    public function showEmployeeDetails(int $userId): void
+    public function showEmployeeDetails(string|int $userId): void
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
-        }
-
-       $getUser = $_SESSION['user'] ?? null;
-
-        echo '<pre>';
-        var_dump($getUser);
-        echo '</pre>';
-        if ($userId <= 0) {
-            http_response_code(400);
-            echo 'ID karyawan tidak valid.';
-            return;
-        }
+        AuthMiddleware::require(['owner']);
 
         try {
             $employeModel = new EmployeModels();
@@ -63,151 +41,188 @@ final class EmployeControllers
             $employee = $employeModel->getEmployeeById($userId);
 
             if ($employee === null) {
-                http_response_code(404);
-                echo 'Karyawan tidak ditemukan.';
+                text_response(404, 'Karyawan tidak ditemukan.');
                 return;
             }
-
-            echo '<pre>';
-            print_r($employee);
-            echo '</pre>';
-
-            // Nanti kalau view sudah dibuat:
-            // require BASE_PATH . '/views/dashboard/employe_detail.php';
-
         } catch (\Throwable $e) {
-            http_response_code(500);
-
-            error_log(
-                'Kesalahan pada server: ' . $e->getMessage()
-            );
-
-            echo 'Terjadi kesalahan pada server.';
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
         }
     }
 
     public function createEmployee(): void
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $name = $_POST['name'] ?? '';
-            $email = $_POST['email'] ?? '';
-            $password = $_POST['password'] ?? '';
-            $phone_number = $_POST['phone_number'] ?? '';
+        AuthMiddleware::require(['owner']);
 
-            if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || empty($name) || empty($password) || empty($phone_number)) {
-                http_response_code(400);
-                echo 'Data karyawan tidak valid.';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            [$data, $message, $errors] = $this->validateEmployeeInput($_POST, true);
+            if ($errors !== []) {
+                json_error(422, $message, $errors);
                 return;
             }
 
             try {
-                $employe = new \App\Models\EmployeModels();
-                $pengecekanEmail = $employe->getAllEmployees();
-                if (in_array($email, array_column($pengecekanEmail, 'email'))) {
-                    http_response_code(403);
-                    echo 'Email sudah digunakan.';
+                $employe = new EmployeModels();
+                if ($employe->emailUsedByOtherUser($data['email'])) {
+                    json_error(409, '', ['email' => 'Email sudah digunakan. Silakan gunakan email lain.']);
                     return;
                 }
-                $success = $employe->createEmployee($name, $email, $password, $phone_number);
+                $success = $employe->createEmployee($data['name'], $data['email'], (string) $data['password'], $data['phone_number']);
 
                 if ($success) {
-                    http_response_code(201);
-                    echo 'Karyawan berhasil dibuat.';
+                    flash_message('Data Karyawan berhasil ditambahkan.');
+                    text_response(201, 'Karyawan berhasil dibuat.');
+                    return;
                 } else {
-                    http_response_code(500);
-                    echo 'Terjadi kesalahan saat membuat karyawan.';
+                    text_response(500, 'Terjadi kesalahan saat membuat karyawan.');
+                    return;
                 }
             } catch (\Throwable $e) {
-                http_response_code(500);
-                error_log("Terjadi kesalahan pada server". $e->getMessage());
+                error_log("Terjadi kesalahan pada server: " . $e->getMessage());
+                text_response(500, 'Terjadi kesalahan pada server.');
+                return;
             }
-            
+
         } else {
             require BASE_PATH . '/views/dashboard/employe.php';
         }
     }
 
-    public function updateEmployee(int $userId): void
+    public function updateEmployee(string|int $userId): void
     {
+        AuthMiddleware::require(['owner']);
         if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
-            $input = file_get_contents('php://input');
-
-            $data = [];
-            parse_str($input, $data);
-
-            $name = $data['name'] ?? '';
-            $email = $data['email'] ?? '';
-            $phone_number = $data['phone_number'] ?? '';
-            $password = $data['password'] ?? '';
-
-            if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || empty($name) || empty($phone_number) || empty($password)) {
-                http_response_code(403);
-                echo 'Data karyawan tidak valid.';
+            $body = parse_patch_body();
+            [$data, $message, $errors] = $this->validateEmployeeInput($body, false);
+            if ($errors !== []) {
+                json_error(422, $message, $errors);
                 return;
             }
 
             try {
-                $employeModel = new \App\Models\EmployeModels();
-                   $employeId = $employeModel->cekEmployeeId($userId);
+                $userId = parse_positive_int($userId);
+                $employeModel = new EmployeModels();
 
-                if (!$userId <= 0 || !$employeId) {
-                    http_response_code(404);
-                    echo 'Data karyawan tidak ditemukan.';
+                if ($userId === null || !$employeModel->cekEmployeeId($userId)) {
+                    text_response(404, 'Data karyawan tidak ditemukan.');
                     return;
                 }
-                $success = $employeModel->updateEmployee($userId, $name, $email, $phone_number, $password);
+
+                if ($employeModel->emailUsedByOtherUser($data['email'], $userId)) {
+                    json_error(409, '', ['email' => 'Email sudah digunakan. Silakan gunakan email lain.']);
+                    return;
+                }
+
+                $success = $employeModel->updateEmployee($userId, $data['name'], $data['email'], $data['phone_number'], $data['password']);
 
                 if ($success) {
-                    http_response_code(200);
-                    echo 'Karyawan berhasil diperbarui.';
+                    flash_message('Data Karyawan berhasil diubah.');
+                    text_response(200, 'Karyawan berhasil diperbarui.');
+                    return;
                 } else {
-                    http_response_code(500);
-                    echo 'Terjadi kesalahan saat memperbarui karyawan.';
+                    text_response(500, 'Terjadi kesalahan saat memperbarui karyawan.');
+                    return;
                 }
+            } catch (\mysqli_sql_exception $e) {
+                if ($e->getCode() === 1062) {
+                    text_response(409, 'Email sudah digunakan oleh pengguna lain.');
+                    return;
+                }
+                error_log($e->getMessage());
+                text_response(500, 'Terjadi kesalahan pada server.');
+                return;
             } catch (\Throwable $e) {
-                http_response_code(500);
-                error_log("Kesalahan pada server: " . $e->getMessage());
+                error_log($e->getMessage());
+                text_response(500, 'Terjadi kesalahan pada server.');
+                return;
             }
-            
+
         } else {
-            http_response_code(405);
-            echo 'Metode tidak diizinkan.';
+            method_not_allowed('PATCH');
         }
     }
 
-    public function deleteEmployee(int $userId): void
+    public function deleteEmployee(string|int $userId): void
     {
+        AuthMiddleware::require(['owner']);
         if ($_SERVER['REQUEST_METHOD'] !== 'DELETE') {
-            http_response_code(405);
-            echo 'Metode tidak diizinkan.';
+            method_not_allowed('DELETE');
             return;
         }
 
         try {
-            $employeModel = new \App\Models\EmployeModels();
+            $userId = parse_positive_int($userId);
+            $employeModel = new EmployeModels();
 
-            $employeId = $employeModel->cekEmployeeId($userId);
+            if ($userId === null || !$employeModel->cekEmployeeId($userId)) {
+                text_response(404, 'Data karyawan tidak ditemukan.');
+                return;
+            }
 
-            if (!$userId <= 0 || !$employeId) {
-                http_response_code(404);
-                echo 'Data karyawan tidak ditemukan.';
+            if (require_delete_confirmation($employeModel->getRelationCounts($userId))) {
                 return;
             }
 
             $success = $employeModel->deleteEmployee($userId);
 
             if ($success) {
-                http_response_code(200);
-                echo 'Karyawan berhasil dihapus.';
+                flash_message('Data Karyawan berhasil dihapus.');
+                text_response(200, 'Karyawan berhasil dihapus.');
                 return;
             }
 
+        } catch (\mysqli_sql_exception $e) {
+            if ($e->getCode() === 1451) {
+                text_response(409, 'Karyawan tidak dapat dihapus karena memiliki data terkait.');
+                return;
+            }
+            error_log('Kesalahan menghapus karyawan: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
         } catch (\Throwable $e) {
             error_log('Kesalahan menghapus karyawan: ' . $e->getMessage());
-
-            http_response_code(500);
-            echo 'Terjadi kesalahan pada server.';
+            text_response(500, 'Terjadi kesalahan pada server.');
         }
     }
 
+    private function validateEmployeeInput(array $source, bool $requirePassword): array
+    {
+        $name = trim((string) ($source['name'] ?? ''));
+        $email = trim((string) ($source['email'] ?? ''));
+        $phone_number = trim((string) ($source['phone_number'] ?? $source['phone'] ?? ''));
+        $rawPassword = (string) ($source['password'] ?? '');
+        $password = $requirePassword ? $rawPassword : ($rawPassword !== '' ? $rawPassword : null);
+
+        $errors = [];
+        $hasEmpty = false;
+
+        if ($name === '') {
+            $errors['name'] = '';
+            $hasEmpty = true;
+        }
+        if ($email === '') {
+            $errors['email'] = '';
+            $hasEmpty = true;
+        } elseif (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $errors['email'] = 'Format email tidak valid.';
+        }
+        if ($phone_number === '') {
+            $errors['phone_number'] = '';
+            $hasEmpty = true;
+        } elseif (!preg_match('/^[0-9+\-\s]{8,20}$/', $phone_number)) {
+            $errors['phone_number'] = 'Format nomor telepon tidak valid (minimal 8 digit angka).';
+        }
+
+        if ($requirePassword && $rawPassword === '') {
+            $errors['password'] = '';
+            $hasEmpty = true;
+        } elseif ($password !== null && mb_strlen($password) < 8) {
+            $errors['password'] = 'Kata sandi minimal 8 karakter.';
+        }
+
+        return [
+            ['name' => $name, 'email' => $email, 'phone_number' => $phone_number, 'password' => $password],
+            $hasEmpty ? 'Data wajib diisi. Silakan coba lagi.' : '',
+            $errors,
+        ];
+    }
 }

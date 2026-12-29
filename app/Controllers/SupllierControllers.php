@@ -5,211 +5,202 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\SupllierModels;
+use App\Middleware\AuthMiddleware;
 
 final class SupllierControllers
 {
     public function showSuppliers(): void
     {
-        require BASE_PATH . '/views/dashboard/supplier.php';
+        AuthMiddleware::require(['owner', 'employee']);
+
+        try {
+            $model = new SupllierModels();
+            $search = trim((string) ($_GET['q'] ?? ''));
+            $total = $model->countSuppliers($search);
+            $pagination = stokku_paginate_meta($total, 'supplier-pagination', 'supplier', 9);
+            $suppliers = $model->getAllSuppliersWithProducts($search, $pagination['perPage'], $pagination['offset']);
+            $products = $model->getAllProductOptions();
+
+            require BASE_PATH . '/views/dashboard/supplier.php';
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
     }
 
     public function createSupplier(): void
     {
-        $supplier_name = trim($_POST['supplier_name'] ?? '');
-        $name_company  = trim($_POST['name_company'] ?? '');
-        $phone_number  = trim($_POST['phone_number'] ?? '');
-
-        $product_id = $_POST['product_id'] ?? [];
-
-        if ($supplier_name === '') {
-            $this->response(false, 'Nama kontak wajib diisi');
-            return;
-        }
-
-        if ($name_company === '') {
-            $this->response(false, 'Nama perusahaan wajib diisi');
-            return;
-        }
-
-        if ($phone_number === '') {
-            $this->response(false, 'Nomor telepon wajib diisi');
-            return;
-        }
-
-        if (!is_array($product_id) || count($product_id) === 0) {
-            $this->response(false, 'Minimal pilih satu barang yang dipasok');
-            return;
-        }
-
-        $product_id = array_map('intval', $product_id);
-
-        $product_id = array_filter(
-            $product_id,
-            fn($id) => $id > 0
-        );
-
-        if (count($product_id) === 0) {
-            $this->response(false, 'Product tidak valid');
-            return;
-        }
-
-
-        try {
-            $supllierModel = new SupllierModels();
-            $result = $supllierModel->createSupplier(
-                $supplier_name,
-                $name_company,
-                $phone_number,
-                $product_id
-            );
-
-            if ($result) {
-                $this->response(true, 'Supplier berhasil ditambahkan');
-                return;
-            }
-
-            $this->response(false, 'Gagal menambahkan supplier');
-        } catch (\Throwable $e) {
-            error_log("Kesalahan pada server: " . $e->getMessage());
-            http_response_code(500);
-        }
-        
-    }
-
-    public function updateSupplier(int $supplier_id): void
-    {
-
-        // if (!isset($_SESSION['user'])) {
-        //     http_response_code(401);
-        //     echo 'Anda harus login terlebih dahulu.';
-        //     return;
-        // }
-
-        // if ($_SESSION['user']['role'] !== 'owner') {
-        //     http_response_code(403);
-        //     echo 'Anda tidak memiliki izin untuk mengubah supplier.';
-        //     return;
-        // }
-
-        // if ($supplier_id <= 0) {
-        //     http_response_code(400);
-        //     echo 'ID supplier tidak valid.';
-        //     return;
-        // }
-
+        AuthMiddleware::require(['owner', 'employee']);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            http_response_code(405);
-            echo 'Method tidak diizinkan.';
+            method_not_allowed('POST');
             return;
         }
 
-        $supplier_name = trim($_POST['supplier_name'] ?? '');
-        $name_company = trim($_POST['name_company'] ?? '');
-        $phone_number = trim($_POST['phone_number'] ?? '');
-
-        $product_ids = $_POST['product_id'] ?? [];
-
-        if (!is_array($product_ids)) {
-            $product_ids = [];
-        }
-
-        if ($supplier_name === '') {
-            http_response_code(422);
-            echo 'Nama supplier wajib diisi.';
+        $input = $this->readInput($_POST);
+        if ($input['errors'] !== []) {
+            json_error(422, $input['message'], $input['errors']);
             return;
         }
-
-        if ($name_company === '') {
-            http_response_code(422);
-            echo 'Nama perusahaan wajib diisi.';
-            return;
-        }
-
-        if ($phone_number === '') {
-            http_response_code(422);
-            echo 'Nomor telepon wajib diisi.';
-            return;
-        }
-
-        $product_ids = array_map(
-            'intval',
-            $product_ids
-        );
-
-        $product_ids = array_values(
-            array_unique($product_ids)
-        );
 
         try {
-            $supplierModel = new SupllierModels();
-
-            $updated = $supplierModel->updateSupplier(
-                $supplier_id,
-                $supplier_name,
-                $name_company,
-                $phone_number,
-                $product_ids
-            );
-
-            if (!$updated) {
-                http_response_code(500);
-                echo 'Supplier gagal diperbarui.';
+            $model = new SupllierModels();
+            if ($model->existsByCompanyName($input['name_company'])) {
+                json_error(422, 'Supplier sudah terdaftar', ['name_company' => '']);
                 return;
             }
 
-            header('Location: /suppliers');
-            exit;
+            $ok = $model->createSupplier(
+                $input['contact_person'],
+                $input['name_company'],
+                $input['phone_number'],
+                $input['product_id']
+            );
+            if (!$ok) {
+                text_response(500, 'Gagal menyimpan supplier.');
+                return;
+            }
+            flash_message('Data supplier berhasil ditambahkan.');
+            text_response(201, 'Supplier berhasil ditambahkan.');
+            return;
         } catch (\Throwable $e) {
-            error_log("Kesalahan pada server: " . $e->getMessage());
-            http_response_code(500);
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
         }
-      
     }
 
-    
-   
-
-    public function deleteSupplier(int $supplier_id): void
+    public function updateSupplier(string|int $supplier_id): void
     {
-        // if (!isset($_SESSION['user'])) {
-        //     http_response_code(401);
-        //     echo 'Anda harus login terlebih dahulu.';
-        //     return;
-        // }
-
-        // if ($_SESSION['user']['role'] !== 'owner') {
-        //     http_response_code(403);
-        //     echo 'Anda tidak memiliki izin untuk menghapus supplier.';
-        //     return;
-        // }
-
-        // if ($supplier_id <= 0) {
-        //     http_response_code(400);
-        //     echo 'ID supplier tidak valid.';
-        //     return;
-        // }
-
-        $supplierModel = new SupllierModels();
-
-        $deleted = $supplierModel->deleteSupplier($supplier_id);
-
-        if (!$deleted) {
-            http_response_code(404);
-            echo 'Supplier tidak ditemukan atau gagal dihapus.';
+        AuthMiddleware::require(['owner', 'employee']);
+        if ($_SERVER['REQUEST_METHOD'] !== 'PATCH') {
+            method_not_allowed('PATCH');
             return;
         }
 
-        header('Location: /suppliers');
-        exit;
+        $supplier_id = parse_positive_int($supplier_id);
+        if ($supplier_id === null) {
+            text_response(400, 'ID supplier tidak valid.');
+            return;
+        }
+
+        $body = parse_patch_body();
+        $input = $this->readInput($body);
+        if ($input['errors'] !== []) {
+            json_error(422, $input['message'], $input['errors']);
+            return;
+        }
+
+        try {
+            $model = new SupllierModels();
+            if ($model->existsByCompanyName($input['name_company'], $supplier_id)) {
+                json_error(422, 'Supplier sudah terdaftar', ['name_company' => '']);
+                return;
+            }
+
+            $ok = $model->updateSupplier(
+                $supplier_id,
+                $input['contact_person'],
+                $input['name_company'],
+                $input['phone_number'],
+                $input['product_id']
+            );
+            if (!$ok) {
+                text_response(500, 'Gagal memperbarui supplier.');
+                return;
+            }
+            flash_message('Data supplier berhasil diubah.');
+            text_response(200, 'Supplier berhasil diperbarui.');
+            return;
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
     }
 
-     private function response(bool $success, string $message): void
+    public function deleteSupplier(string|int $supplier_id): void
     {
-        header('Content-Type: application/json');
+        AuthMiddleware::require(['owner', 'employee']);
+        if ($_SERVER['REQUEST_METHOD'] !== 'DELETE') {
+            method_not_allowed('DELETE');
+            return;
+        }
 
-        echo json_encode([
-            'success' => $success,
-            'message' => $message
-        ]);
+        $supplier_id = parse_positive_int($supplier_id);
+        if ($supplier_id === null) {
+            text_response(400, 'ID supplier tidak valid.');
+            return;
+        }
+
+        try {
+            $model = new SupllierModels();
+            if (require_delete_confirmation($model->getRelationCounts($supplier_id))) {
+                return;
+            }
+
+            $deleted = $model->deleteSupplier($supplier_id);
+            if (!$deleted) {
+                text_response(404, 'Supplier tidak ditemukan atau gagal dihapus.');
+                return;
+            }
+            flash_message('Data supplier berhasil dihapus.');
+            text_response(200, 'Supplier berhasil dihapus.');
+            return;
+        } catch (\mysqli_sql_exception $e) {
+            if ((int) $e->getCode() === 1451) {
+                text_response(409, 'Supplier tidak dapat dihapus karena sudah memiliki riwayat transaksi.');
+                return;
+            }
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
+    }
+
+    private function readInput(array $source): array
+    {
+        $contactPerson = trim((string) ($source['contact_person'] ?? $source['supplier_name'] ?? ''));
+        $nameCompany = trim((string) ($source['name_company'] ?? ''));
+        $phone = trim((string) ($source['phone_number'] ?? ''));
+        $raw = $source['product_id'] ?? [];
+        $productIds = is_array($raw) ? array_values(array_unique(array_filter(array_map('intval', $raw), static fn(int $id): bool => $id > 0))) : [];
+
+        $errors = [];
+        $hasEmpty = false;
+
+        if ($nameCompany === '') {
+            $errors['name_company'] = '';
+            $hasEmpty = true;
+        } elseif (mb_strlen($nameCompany) > 100) {
+            $errors['name_company'] = 'Nama perusahaan maksimal 100 karakter.';
+        }
+
+        if ($contactPerson === '') {
+            $errors['contact_person'] = '';
+            $hasEmpty = true;
+        } elseif (mb_strlen($contactPerson) > 100) {
+            $errors['contact_person'] = 'Nama kontak maksimal 100 karakter.';
+        }
+
+        if ($phone === '') {
+            $errors['phone_number'] = '';
+            $hasEmpty = true;
+        } elseif (!preg_match('/^[0-9+\-\s]{8,20}$/', $phone)) {
+            $errors['phone_number'] = 'Format nomor telepon tidak valid (minimal 8 digit angka).';
+        }
+
+        if ($productIds === []) {
+            $errors['product_id'] = 'Pilih minimal satu produk yang dipasok.';
+            $hasEmpty = true;
+        }
+
+        return [
+            'message' => $hasEmpty ? 'Data wajib diisi. Silakan coba lagi.' : '',
+            'errors' => $errors,
+            'contact_person' => $contactPerson,
+            'name_company' => $nameCompany,
+            'phone_number' => $phone,
+            'product_id' => $productIds,
+        ];
     }
 }

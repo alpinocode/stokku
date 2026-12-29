@@ -5,127 +5,166 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\CategoryModels;
+use App\Middleware\AuthMiddleware;
 
 final class CategoryControllers
 {
+    private const ROLES = ['owner', 'employee'];
+
     public function showCategory(): void
     {
-     
-        $categoryModel = new CategoryModels();
-        $categories = $categoryModel->getAllCategory();
+        AuthMiddleware::require(self::ROLES);
 
-        require BASE_PATH . '/views/dashboard/category.php';
+        try {
+            $categoryModel = new CategoryModels();
+            $search = trim((string) ($_GET['q'] ?? ''));
+            $total = $categoryModel->countCategories($search);
+            $pagination = stokku_paginate_meta($total, 'category-pagination', 'kategori', 10);
+            $categories = $categoryModel->getAllCategory($search, $pagination['perPage'], $pagination['offset']);
+            require BASE_PATH . '/views/dashboard/category.php';
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
     }
 
     public function createCategory(): void
     {
-            
-            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-                http_response_code(405);
-                exit('Method Not Allowed');
+        AuthMiddleware::require(self::ROLES);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            method_not_allowed('POST');
+            return;
+        }
+
+        [$name, $description, $message, $errors] = $this->readInput($_POST);
+        if ($errors !== []) {
+            json_error(422, $message, $errors);
+            return;
+        }
+
+        try {
+            $model = new CategoryModels();
+            if ($model->existsByName($name)) {
+                json_error(422, 'Kategori sudah terdaftar', ['category' => '']);
+                return;
             }
-
-            // $csrfToken = $_POST['csrf_token'] ?? '';
-
-            // if (
-            //     !is_string($csrfToken) ||
-            //     !isset($_SESSION['csrf_token']) ||
-            //     !hash_equals($_SESSION['csrf_token'], $csrfToken)
-            // ) {
-            //     http_response_code(403);
-            //     exit('CSRF token tidak valid.');
-            // }
-
-            $category = trim($_POST['category'] ?? '');
-            $description = trim($_POST['description'] ?? '');
-
-            if ($category === '') {
-                $_SESSION['error'] = 'Nama kategori wajib diisi.';
-                header('Location: /categories');
-                exit;
+            if (!$model->createCategory($name, $description)) {
+                text_response(500, 'Gagal menambahkan kategori.');
+                return;
             }
-
-            $codeCategory = 'CAT-' . strtoupper(bin2hex(random_bytes(4)));
-            try {
-                $categoryModel = new CategoryModels();
-
-                $success = $categoryModel->createCategory(
-                    $codeCategory,
-                    $category,
-                    $description
-                );
-
-                if ($success) {
-                    $_SESSION['success'] = 'Kategori berhasil ditambahkan.';
-                } else {
-                    $_SESSION['error'] = 'Gagal menambahkan kategori.';
-                }
-                header('Location: /category');
-                exit;
-            } catch (\Throwable $e) {
-                http_response_code(500);
-                error_log("Kesalahan Pada Server: " . $e->getMessage());
-            }
-            
+            flash_message('Data kategori berhasil ditambahkan.');
+            text_response(201, 'Kategori berhasil ditambahkan.');
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
     }
 
-    public function updateCategory(int $categoryId): void
+    public function updateCategory(string|int $categoryId): void
     {
-        if(!$categoryId || $categoryId <= 0) {
-            http_response_code(403);
-            error_log("Category Id tidak ditemukan");
-            exit;
+        AuthMiddleware::require(self::ROLES);
+        if ($_SERVER['REQUEST_METHOD'] !== 'PATCH') {
+            method_not_allowed('PATCH');
+            return;
         }
 
-            
-        if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
-            $codeCategory = $_POST['code_category'] ?? '';
-            $category = $_POST['category'] ?? '';
-            $description = $_POST['description'] ?? '';
+        $categoryId = parse_positive_int($categoryId);
+        if ($categoryId === null) {
+            text_response(400, 'ID kategori tidak valid.');
+            return;
+        }
 
-            try {
-                $employeModel = new \App\Models\CategoryModels();
-                $success = $employeModel->updateCategory($codeCategory,$category, $description);
-                if ($success) {
-                    http_response_code(200);
-                    echo 'Karyawan berhasil diperbarui.';
-                } else {
-                    http_response_code(500);
-                    echo 'Terjadi kesalahan saat memperbarui karyawan.';
-                }
-            } catch (\Throwable $e) {
-                http_response_code(500);
-                error_log("Kesalahan Pada Server: " . $e->getMessage());
+        $body = parse_patch_body();
+        [$name, $description, $message, $errors] = $this->readInput($body);
+        if ($errors !== []) {
+            json_error(422, $message, $errors);
+            return;
+        }
+
+        try {
+            $model = new CategoryModels();
+            if (!$model->categoryExists($categoryId)) {
+                text_response(404, 'Kategori tidak ditemukan.');
+                return;
             }
-
-        } else {
-            http_response_code(405);
-            echo 'Metode tidak diizinkan.';
+            if ($model->existsByName($name, $categoryId)) {
+                json_error(422, 'Kategori sudah terdaftar', ['category' => '']);
+                return;
+            }
+            if (!$model->updateCategory($categoryId, $name, $description)) {
+                text_response(500, 'Terjadi kesalahan saat memperbarui kategori.');
+                return;
+            }
+            flash_message('Data kategori berhasil diubah.');
+            text_response(200, 'Kategori berhasil diperbarui.');
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
         }
-       
     }
 
-    public function deleteCategory(int $categoryId): void
+    public function deleteCategory(string|int $categoryId): void
     {
-        if($_SERVER['REQUEST_METHOD'] === 'DELETE') {
-            try {
-                $categoryModel = new CategoryModels;
-                $success = $categoryModel->deleteCategory($categoryId);
-                if ($success) {
-                    http_response_code(201);
-                    echo 'Category berhasil dihapus.';
-                } else {
-                    http_response_code(500);
-                    echo 'Terjadi kesalahan saat menghapus karyawan.';
-                }
-
-            } catch (\Throwable $e) {
-                http_response_code(500);
-                error_log("Kesalahan Pada Server: " . $e->getMessage());
-            }
-        } else {
-            http_response_code(500);
-            echo 'Metode tidak diizinkan.';
+        AuthMiddleware::require(self::ROLES);
+        if ($_SERVER['REQUEST_METHOD'] !== 'DELETE') {
+            method_not_allowed('DELETE');
+            return;
         }
+
+        $categoryId = parse_positive_int($categoryId);
+        if ($categoryId === null) {
+            text_response(400, 'ID kategori tidak valid.');
+            return;
+        }
+
+        try {
+            $model = new CategoryModels();
+            if (!$model->categoryExists($categoryId)) {
+                text_response(404, 'Kategori tidak ditemukan atau gagal dihapus.');
+                return;
+            }
+
+            if (require_delete_confirmation($model->getRelationCounts($categoryId))) {
+                return;
+            }
+
+            if (!$model->deleteCategory($categoryId)) {
+                text_response(404, 'Kategori tidak ditemukan atau gagal dihapus.');
+                return;
+            }
+            flash_message('Data kategori berhasil dihapus.');
+            text_response(200, 'Kategori berhasil dihapus.');
+        } catch (\mysqli_sql_exception $e) {
+            if ((int) $e->getCode() === 1451) {
+                text_response(409, 'Kategori tidak dapat dihapus karena masih dipakai oleh produk.');
+                return;
+            }
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        } catch (\Throwable $e) {
+            error_log('Kesalahan pada server: ' . $e->getMessage());
+            text_response(500, 'Terjadi kesalahan pada server.');
+        }
+    }
+    private function readInput(array $source): array
+    {
+        $name = trim((string) ($source['category'] ?? $source['category_name'] ?? $source['name'] ?? ''));
+        $description = trim((string) ($source['description'] ?? ''));
+
+        $errors = [];
+        $hasEmpty = false;
+
+        if ($name === '') {
+            $errors['category'] = '';
+            $hasEmpty = true;
+        } elseif (mb_strlen($name) > 100) {
+            $errors['category'] = 'Nama kategori maksimal 100 karakter.';
+        }
+
+        if (mb_strlen($description) > 255) {
+            $errors['description'] = 'Keterangan maksimal 255 karakter.';
+        }
+
+        return [$name, $description, $hasEmpty ? 'Data wajib diisi. Silakan coba lagi.' : '', $errors];
     }
 }
